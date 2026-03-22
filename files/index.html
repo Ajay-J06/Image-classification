@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>DeepSight — Image Classifier</title>
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:wght@300;400;500&display=swap" rel="stylesheet"/>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0a0a0f;
+      --surface: #111118;
+      --border: #1e1e2e;
+      --accent: #7c6af7;
+      --accent2: #f76a6a;
+      --accent3: #6af7c4;
+      --text: #e8e8f0;
+      --muted: #6b6b80;
+      --bar-bg: #1a1a28;
+    }
+
+    body {
+      font-family: 'Syne', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 40px 20px 80px;
+      position: relative;
+      overflow-x: hidden;
+    }
+
+    /* Subtle grid background */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(var(--border) 1px, transparent 1px),
+        linear-gradient(90deg, var(--border) 1px, transparent 1px);
+      background-size: 40px 40px;
+      opacity: 0.3;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* Glow orbs */
+    body::after {
+      content: '';
+      position: fixed;
+      top: -200px;
+      left: -200px;
+      width: 600px;
+      height: 600px;
+      background: radial-gradient(circle, rgba(124,106,247,0.12) 0%, transparent 70%);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .orb2 {
+      position: fixed;
+      bottom: -200px;
+      right: -200px;
+      width: 500px;
+      height: 500px;
+      background: radial-gradient(circle, rgba(247,106,106,0.08) 0%, transparent 70%);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .container {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: 780px;
+    }
+
+    /* Header */
+    header {
+      text-align: center;
+      margin-bottom: 52px;
+    }
+
+    .logo-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(124,106,247,0.1);
+      border: 1px solid rgba(124,106,247,0.25);
+      border-radius: 100px;
+      padding: 6px 16px;
+      font-family: 'DM Mono', monospace;
+      font-size: 12px;
+      color: var(--accent);
+      letter-spacing: 0.08em;
+      margin-bottom: 20px;
+    }
+
+    .logo-tag::before {
+      content: '';
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent);
+      animation: pulse 2s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.8); }
+    }
+
+    h1 {
+      font-size: clamp(2.4rem, 6vw, 4rem);
+      font-weight: 800;
+      line-height: 1;
+      letter-spacing: -0.03em;
+      background: linear-gradient(135deg, #fff 30%, var(--accent) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    .subtitle {
+      margin-top: 14px;
+      color: var(--muted);
+      font-family: 'DM Mono', monospace;
+      font-size: 13px;
+      letter-spacing: 0.04em;
+    }
+
+    /* Upload Zone */
+    .upload-zone {
+      border: 1.5px dashed var(--border);
+      border-radius: 20px;
+      background: var(--surface);
+      padding: 52px 32px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s, transform 0.15s;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .upload-zone:hover, .upload-zone.drag-over {
+      border-color: var(--accent);
+      background: rgba(124,106,247,0.04);
+      transform: translateY(-2px);
+    }
+
+    .upload-zone input[type="file"] {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      cursor: pointer;
+      width: 100%;
+      height: 100%;
+    }
+
+    .upload-icon {
+      font-size: 48px;
+      margin-bottom: 16px;
+      display: block;
+    }
+
+    .upload-main-text {
+      font-size: 1.1rem;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 6px;
+    }
+
+    .upload-sub-text {
+      font-size: 12px;
+      font-family: 'DM Mono', monospace;
+      color: var(--muted);
+    }
+
+    /* Preview */
+    .preview-wrap {
+      margin-top: 28px;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 20px;
+    }
+
+    .preview-wrap.visible { display: flex; }
+
+    .preview-img-box {
+      position: relative;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1.5px solid var(--border);
+      max-width: 340px;
+      width: 100%;
+    }
+
+    .preview-img-box img {
+      width: 100%;
+      display: block;
+      max-height: 280px;
+      object-fit: cover;
+    }
+
+    .preview-label {
+      position: absolute;
+      bottom: 0; left: 0; right: 0;
+      background: linear-gradient(transparent, rgba(0,0,0,0.8));
+      font-family: 'DM Mono', monospace;
+      font-size: 11px;
+      color: #aaa;
+      padding: 16px 12px 10px;
+    }
+
+    .classify-btn {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 12px;
+      padding: 14px 40px;
+      font-family: 'Syne', sans-serif;
+      font-weight: 700;
+      font-size: 1rem;
+      cursor: pointer;
+      letter-spacing: 0.04em;
+      transition: background 0.2s, transform 0.15s, box-shadow 0.2s;
+      box-shadow: 0 4px 24px rgba(124,106,247,0.3);
+    }
+
+    .classify-btn:hover:not(:disabled) {
+      background: #9180ff;
+      transform: translateY(-2px);
+      box-shadow: 0 8px 32px rgba(124,106,247,0.45);
+    }
+
+    .classify-btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    /* Loader */
+    .loader {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      padding: 32px;
+    }
+    .loader.visible { display: flex; }
+
+    .spinner {
+      width: 40px; height: 40px;
+      border: 3px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .loader-text {
+      font-family: 'DM Mono', monospace;
+      font-size: 12px;
+      color: var(--muted);
+      letter-spacing: 0.06em;
+    }
+
+    /* Results */
+    .results {
+      display: none;
+      margin-top: 36px;
+      background: var(--surface);
+      border: 1.5px solid var(--border);
+      border-radius: 20px;
+      padding: 32px;
+      animation: fadeUp 0.4s ease;
+    }
+    .results.visible { display: block; }
+
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(16px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .results-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 28px;
+    }
+
+    .results-title {
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: var(--text);
+    }
+
+    .results-badge {
+      font-family: 'DM Mono', monospace;
+      font-size: 11px;
+      color: var(--accent3);
+      background: rgba(106,247,196,0.08);
+      border: 1px solid rgba(106,247,196,0.2);
+      border-radius: 100px;
+      padding: 4px 12px;
+    }
+
+    .prediction-list {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .prediction-item {
+      opacity: 0;
+      transform: translateX(-12px);
+      animation: slideIn 0.35s ease forwards;
+    }
+
+    @keyframes slideIn {
+      to { opacity: 1; transform: translateX(0); }
+    }
+
+    .pred-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 8px;
+    }
+
+    .pred-label {
+      font-size: 0.95rem;
+      font-weight: 700;
+    }
+
+    .pred-label.rank-1 { color: var(--accent3); }
+    .pred-label.rank-2 { color: #b8f7d3; }
+
+    .pred-pct {
+      font-family: 'DM Mono', monospace;
+      font-size: 14px;
+      font-weight: 500;
+    }
+
+    .pred-pct.rank-1 { color: var(--accent3); }
+    .pred-pct.rank-2 { color: var(--accent); }
+
+    .bar-track {
+      height: 6px;
+      background: var(--bar-bg);
+      border-radius: 100px;
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      border-radius: 100px;
+      width: 0;
+      transition: width 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .bar-fill.rank-1 {
+      background: linear-gradient(90deg, var(--accent), var(--accent3));
+      box-shadow: 0 0 8px rgba(106,247,196,0.4);
+    }
+    .bar-fill.rank-2 { background: var(--accent); }
+    .bar-fill.rank-other { background: var(--muted); }
+
+    .divider {
+      height: 1px;
+      background: var(--border);
+      margin: 10px 0;
+    }
+
+    /* Model info footer */
+    .model-info {
+      margin-top: 28px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      gap: 24px;
+      flex-wrap: wrap;
+    }
+
+    .info-chip {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .info-chip .chip-label {
+      font-family: 'DM Mono', monospace;
+      font-size: 10px;
+      color: var(--muted);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .info-chip .chip-val {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    /* Error */
+    .error-box {
+      display: none;
+      background: rgba(247,106,106,0.08);
+      border: 1px solid rgba(247,106,106,0.25);
+      border-radius: 12px;
+      padding: 16px 20px;
+      margin-top: 20px;
+      font-family: 'DM Mono', monospace;
+      font-size: 13px;
+      color: var(--accent2);
+    }
+    .error-box.visible { display: block; }
+
+    /* Setup note */
+    .setup-note {
+      background: rgba(124,106,247,0.06);
+      border: 1px solid rgba(124,106,247,0.15);
+      border-radius: 14px;
+      padding: 20px 24px;
+      margin-top: 28px;
+      font-family: 'DM Mono', monospace;
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.8;
+    }
+
+    .setup-note strong {
+      color: var(--accent);
+      font-weight: 500;
+    }
+
+    .setup-note code {
+      background: rgba(255,255,255,0.06);
+      border-radius: 4px;
+      padding: 1px 6px;
+      color: var(--accent3);
+    }
+  </style>
+</head>
+<body>
+<div class="orb2"></div>
+
+<div class="container">
+  <header>
+    <div class="logo-tag">MobileNetV2 · ImageNet · 1000 Classes</div>
+    <h1>DeepSight</h1>
+    <p class="subtitle">// drop any image → get deep learning predictions</p>
+  </header>
+
+  <!-- Upload -->
+  <div class="upload-zone" id="uploadZone">
+    <input type="file" id="fileInput" accept="image/*"/>
+    <span class="upload-icon">🖼</span>
+    <p class="upload-main-text">Drop your image here</p>
+    <p class="upload-sub-text">or click to browse · JPG, PNG, WEBP, GIF</p>
+  </div>
+
+  <!-- Preview + Button -->
+  <div class="preview-wrap" id="previewWrap">
+    <div class="preview-img-box">
+      <img id="previewImg" src="" alt="Preview"/>
+      <div class="preview-label" id="previewLabel"></div>
+    </div>
+    <button class="classify-btn" id="classifyBtn" onclick="classify()">
+      ⚡ Classify Image
+    </button>
+  </div>
+
+  <!-- Loader -->
+  <div class="loader" id="loader">
+    <div class="spinner"></div>
+    <span class="loader-text">RUNNING INFERENCE...</span>
+  </div>
+
+  <!-- Error -->
+  <div class="error-box" id="errorBox"></div>
+
+  <!-- Results -->
+  <div class="results" id="results">
+    <div class="results-header">
+      <span class="results-title">Top Predictions</span>
+      <span class="results-badge" id="resultsBadge">ImageNet</span>
+    </div>
+    <div class="prediction-list" id="predictionList"></div>
+    <div class="model-info">
+      <div class="info-chip">
+        <span class="chip-label">Model</span>
+        <span class="chip-val">MobileNetV2</span>
+      </div>
+      <div class="info-chip">
+        <span class="chip-label">Dataset</span>
+        <span class="chip-val">ImageNet (1K classes)</span>
+      </div>
+      <div class="info-chip">
+        <span class="chip-label">Input Size</span>
+        <span class="chip-val">224 × 224 px</span>
+      </div>
+      <div class="info-chip">
+        <span class="chip-label">Parameters</span>
+        <span class="chip-val">3.4 Million</span>
+      </div>
+    </div>
+  </div>
+
+
+
+<script>
+  const API = "http://localhost:5000/predict";
+  let selectedFile = null;
+
+  const fileInput    = document.getElementById("fileInput");
+  const uploadZone   = document.getElementById("uploadZone");
+  const previewWrap  = document.getElementById("previewWrap");
+  const previewImg   = document.getElementById("previewImg");
+  const previewLabel = document.getElementById("previewLabel");
+  const classifyBtn  = document.getElementById("classifyBtn");
+  const loader       = document.getElementById("loader");
+  const results      = document.getElementById("results");
+  const predList     = document.getElementById("predictionList");
+  const errorBox     = document.getElementById("errorBox");
+  const resultsBadge = document.getElementById("resultsBadge");
+
+  // Drag-over styles
+  uploadZone.addEventListener("dragover", e => { e.preventDefault(); uploadZone.classList.add("drag-over"); });
+  uploadZone.addEventListener("dragleave", () => uploadZone.classList.remove("drag-over"));
+  uploadZone.addEventListener("drop", e => {
+    e.preventDefault();
+    uploadZone.classList.remove("drag-over");
+    const f = e.dataTransfer.files[0];
+    if (f && f.type.startsWith("image/")) handleFile(f);
+  });
+
+  fileInput.addEventListener("change", () => {
+    if (fileInput.files[0]) handleFile(fileInput.files[0]);
+  });
+
+  function handleFile(file) {
+    selectedFile = file;
+    const reader = new FileReader();
+    reader.onload = e => {
+      previewImg.src = e.target.result;
+      previewLabel.textContent = `${file.name}  ·  ${(file.size / 1024).toFixed(1)} KB`;
+      previewWrap.classList.add("visible");
+      results.classList.remove("visible");
+      errorBox.classList.remove("visible");
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function classify() {
+    if (!selectedFile) return;
+
+    classifyBtn.disabled = true;
+    loader.classList.add("visible");
+    results.classList.remove("visible");
+    errorBox.classList.remove("visible");
+
+    try {
+      const formData = new FormData();
+      formData.append("image", selectedFile);
+
+      const resp = await fetch(API, { method: "POST", body: formData });
+      if (!resp.ok) throw new Error(`Server error: ${resp.status}`);
+
+      const data = await resp.json();
+      if (data.error) throw new Error(data.error);
+
+      renderResults(data.predictions);
+    } catch (err) {
+      errorBox.textContent = `⚠ ${err.message}. Make sure app.py is running on localhost:5000.`;
+      errorBox.classList.add("visible");
+    } finally {
+      loader.classList.remove("visible");
+      classifyBtn.disabled = false;
+    }
+  }
+
+  function renderResults(predictions) {
+    predList.innerHTML = "";
+    results.classList.add("visible");
+
+    resultsBadge.textContent = `Top ${predictions.length} Results`;
+
+    predictions.forEach((pred, i) => {
+      const rank = i === 0 ? "rank-1" : i === 1 ? "rank-2" : "rank-other";
+      const item = document.createElement("div");
+      item.className = "prediction-item";
+      item.style.animationDelay = `${i * 80}ms`;
+
+      item.innerHTML = `
+        <div class="pred-top">
+          <span class="pred-label ${rank}">${i === 0 ? "🥇 " : i === 1 ? "🥈 " : `${i+1}. `}${pred.label}</span>
+          <span class="pred-pct ${rank}">${pred.percentage.toFixed(2)}%</span>
+        </div>
+        <div class="bar-track">
+          <div class="bar-fill ${rank}" data-width="${pred.percentage}" id="bar-${i}"></div>
+        </div>
+        ${i < predictions.length - 1 ? '<div class="divider"></div>' : ''}
+      `;
+      predList.appendChild(item);
+    });
+
+    // Animate bars after render
+    requestAnimationFrame(() => {
+      predictions.forEach((pred, i) => {
+        const bar = document.getElementById(`bar-${i}`);
+        if (bar) {
+          const maxPct = predictions[0].percentage;
+          const relativeWidth = (pred.percentage / maxPct) * 100;
+          setTimeout(() => { bar.style.width = relativeWidth + "%"; }, i * 80 + 100);
+        }
+      });
+    });
+  }
+</script>
+</body>
+</html>
